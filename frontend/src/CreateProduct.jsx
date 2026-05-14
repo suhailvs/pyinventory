@@ -35,6 +35,7 @@ export default function CreateProduct({
           <div className="form-group">
             <label>Name</label>
             <input
+              type='text'
               name="name"
               placeholder="Product name"
               value={productForm.name}

@@ -82,6 +82,7 @@ export default function CreatePurchaseEntry({
               <label>Expiry</label>
               <input
                 type="text"
+                placeholder="2028-04-22"
                 value={purchaseDraft.expiry}
                 onChange={e => setPurchaseDraft(c => ({ ...c, expiry: e.target.value }))}
               />
@@ -96,7 +97,7 @@ export default function CreatePurchaseEntry({
               />
             </div>
             <div style={{ width: 120 }}>
-              <label>Move Price</label>
+              <label>Price</label>
               <input
                 type="number"
                 min="0"
@@ -105,7 +106,7 @@ export default function CreatePurchaseEntry({
               />
             </div>
             <div style={{ width: 100 }}>
-              <label>Stock</label>
+              <label>Quantity</label>
               <input
                 type="number"
                 min="1"
