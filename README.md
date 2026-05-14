@@ -1,6 +1,9 @@
 pyinventory
 ===========
-
+```
+cd frontend
+npm start
+```
 if you’d like to help out, hop on over to GitHub and send us a pull request!
 
 Windows installation
