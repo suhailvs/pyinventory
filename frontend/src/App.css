@@ -2,6 +2,23 @@
   padding: 32px;
 }
 
+.top-nav {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.nav-button {
+  background: rgba(255, 252, 247, 0.9);
+  color: var(--accent-strong);
+  border: 1px solid rgba(126, 99, 75, 0.16);
+}
+
+.nav-button.active {
+  background: var(--accent);
+  color: #fff7f0;
+}
+
 .hero-panel {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
@@ -51,6 +68,14 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
   margin-top: 24px;
+}
+
+.dashboard-grid {
+  align-items: start;
+}
+
+.invoice-page {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
 }
 
 .panel {
@@ -119,6 +144,12 @@
   border-color: rgba(185, 76, 48, 0.25);
 }
 
+.banner.success {
+  color: #205737;
+  background: rgba(232, 248, 237, 0.94);
+  border-color: rgba(67, 138, 92, 0.25);
+}
+
 .table-wrap {
   overflow: auto;
 }
@@ -134,6 +165,10 @@ td {
   border-bottom: 1px solid rgba(126, 99, 75, 0.12);
   text-align: left;
   vertical-align: top;
+}
+
+tbody tr.selected-row {
+  background: rgba(201, 95, 45, 0.1);
 }
 
 .invoice-layout {
@@ -177,6 +212,10 @@ td {
   color: var(--accent-strong);
 }
 
+.ghost-button.strong {
+  border: 1px solid rgba(126, 99, 75, 0.16);
+}
+
 .empty-state {
   color: var(--muted);
 }
@@ -189,14 +228,90 @@ td {
   color: var(--muted);
 }
 
+.panel-copy,
+.lookup-help {
+  color: var(--muted);
+}
+
+.panel-link {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.invoice-hero,
+.lookup-panel,
+.invoice-meta,
+.invoice-page > .panel:last-child {
+  grid-column: span 12;
+}
+
+.invoice-meta {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.meta-card {
+  padding: 18px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid rgba(126, 99, 75, 0.14);
+}
+
+.meta-card span,
+.meta-card label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.meta-card strong {
+  font-size: 1.4rem;
+}
+
+.balance-card.negative strong {
+  color: #a23b25;
+}
+
+.balance-card.positive strong {
+  color: #205737;
+}
+
+.lookup-toolbar {
+  display: grid;
+  grid-template-columns: 1.4fr 180px 180px;
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.invoice-submit-row {
+  margin-top: 20px;
+}
+
 @media (max-width: 1200px) {
   .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .invoice-page {
     grid-template-columns: 1fr;
   }
 
   .invoice-layout,
   .hero-panel {
     grid-template-columns: 1fr;
+  }
+
+  .invoice-meta {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .invoice-hero,
+  .lookup-panel,
+  .invoice-meta,
+  .invoice-page > .panel:last-child {
+    grid-column: auto;
   }
 }
 
@@ -213,6 +328,13 @@ td {
 
   .summary-grid {
     grid-template-columns: 1fr;
+  }
+
+  .top-nav,
+  .invoice-meta,
+  .lookup-toolbar {
+    grid-template-columns: 1fr;
+    flex-direction: column;
   }
 
   .panel-heading,
