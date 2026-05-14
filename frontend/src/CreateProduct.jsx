@@ -42,19 +42,6 @@ export default function CreateProduct({
               required
             />
           </div>
-          <div className="form-group" style={{ width: 100, flex: 'none' }}>
-            <label>Price (₹)</label>
-            <input
-              name="price"
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="0.00"
-              value={productForm.price}
-              onChange={e => onChange('price', e.target.value)}
-              required
-            />
-          </div>
         </div>
         <div className="form-group">
           <label>Description</label>
@@ -79,13 +66,14 @@ export default function CreateProduct({
               <th>Name</th>
               <th>Description</th>
               <th>Price</th>
+              <th>Stock</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
             {products.length === 0 && (
               <tr>
-                <td colSpan={4} className="empty-state">No products yet.</td>
+                <td colSpan={5} className="empty-state">No products yet.</td>
               </tr>
             )}
             {products.map(p => (
@@ -93,6 +81,7 @@ export default function CreateProduct({
                 <td style={{ fontWeight: 500, color: 'var(--ink)' }}>{p.name}</td>
                 <td style={{ color: 'var(--ink-4)', fontSize: 12 }}>{p.description}</td>
                 <td className="mono" style={{ color: 'var(--ink)' }}>{formatCurrency(p.price)}</td>
+                <td className="mono" style={{ color: p.stock > 0 ? 'var(--ink)' : '#b54708', fontWeight: 600 }}>{p.stock}</td>
                 <td>
                   <button className="btn btn-danger btn-sm" onClick={() => onDelete(p.id)}>
                     Delete

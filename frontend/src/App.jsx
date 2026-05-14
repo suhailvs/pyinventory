@@ -1,15 +1,15 @@
-// App.jsx – root shell; owns all shared state and API calls.
-// Child components: CreateProduct, Invoice, CreateInvoice.
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 import CreateProduct from './CreateProduct'
-import Invoice       from './Invoice'
+import Invoice from './Invoice'
 import CreateInvoice from './CreateInvoice'
+import CreatePurchaseEntry from './CreatePurchaseEntry'
+import PurchaseEntryList from './PurchaseEntryList'
 import { formatCurrency } from './utils'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 
-const initialProductForm = { name: '', description: '', price: '' }
+const initialProductForm = { name: '', description: '' }
 const initialInvoiceDraft = {
   customer: '',
   paid: '',
@@ -17,64 +17,86 @@ const initialInvoiceDraft = {
   quantity: '1',
   selectedProductId: '',
   lineItems: [],
-  _allProducts: [],   // shadow copy so CreateInvoice can filter without closure staleness
+}
+const initialPurchaseDraft = {
+  supplier: '',
+  date: new Date().toISOString().slice(0, 10),
+  productQuery: '',
+  selectedProductId: '',
+  expiry: '',
+  hns_code: '',
+  price: '',
+  stock: '1',
+  lineItems: [],
 }
 
 function getPageFromHash() {
-  return window.location.hash === '#/invoices/new' ? 'create-invoice' : 'dashboard'
+  if (window.location.hash === '#/purchases/new') return 'create-purchase'
+  if (window.location.hash === '#/invoices/new') return 'create-invoice'
+  return 'dashboard'
 }
 
 export default function App() {
-  const [page, setPage]                   = useState(getPageFromHash)
-  const [summary, setSummary]             = useState({ product_count: 0, invoice_count: 0, revenue: 0 })
-  const [products, setProducts]           = useState([])
-  const [invoices, setInvoices]           = useState([])
+  const [page, setPage] = useState(getPageFromHash)
+  const [summary, setSummary] = useState({ product_count: 0, purchase_entry_count: 0, invoice_count: 0, revenue: 0 })
+  const [products, setProducts] = useState([])
+  const [purchaseEntries, setPurchaseEntries] = useState([])
+  const [invoices, setInvoices] = useState([])
+  const [invoiceLookupProducts, setInvoiceLookupProducts] = useState([])
+  const [purchaseLookupProducts, setPurchaseLookupProducts] = useState([])
   const [selectedInvoice, setSelectedInvoice] = useState(null)
-  const [productQuery, setProductQuery]   = useState('')
-  const [invoiceQuery, setInvoiceQuery]   = useState('')
-  const [productForm, setProductForm]     = useState(initialProductForm)
-  const [invoiceDraft, setInvoiceDraft]   = useState(initialInvoiceDraft)
-  const [loading, setLoading]             = useState(true)
+  const [productQuery, setProductQuery] = useState('')
+  const [invoiceQuery, setInvoiceQuery] = useState('')
+  const [productForm, setProductForm] = useState(initialProductForm)
+  const [invoiceDraft, setInvoiceDraft] = useState(initialInvoiceDraft)
+  const [purchaseDraft, setPurchaseDraft] = useState(initialPurchaseDraft)
+  const [loading, setLoading] = useState(true)
   const [submittingProduct, setSubmittingProduct] = useState(false)
   const [submittingInvoice, setSubmittingInvoice] = useState(false)
-  const [error, setError]   = useState('')
+  const [submittingPurchase, setSubmittingPurchase] = useState(false)
+  const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  // ── Bootstrap ─────────────────────────────────────────────────────────
   useEffect(() => {
     function onHashChange() {
       setPage(getPageFromHash())
-      setError(''); setSuccess('')
+      setError('')
+      setSuccess('')
     }
     window.addEventListener('hashchange', onHashChange)
     loadAppData()
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
-  // ── Derived: product lookup inside the create-invoice page ─────────
-  const filteredLookupProducts = useMemo(() => {
-    const q = invoiceDraft.productQuery.trim().toLowerCase()
-    return q
-      ? products.filter(p => `${p.name} ${p.description}`.toLowerCase().includes(q))
-      : products
-  }, [invoiceDraft.productQuery, products])
+  useEffect(() => {
+    if (page === 'create-invoice') {
+      searchInvoiceProducts(invoiceDraft.productQuery)
+    }
+    if (page === 'create-purchase') {
+      searchPurchaseProducts(purchaseDraft.productQuery)
+    }
+  }, [page])
 
   const selectedLookupProduct = useMemo(() => {
-    if (invoiceDraft.selectedProductId)
-      return filteredLookupProducts.find(p => p.id === Number(invoiceDraft.selectedProductId)) ?? null
-    return filteredLookupProducts[0] ?? null
-  }, [filteredLookupProducts, invoiceDraft.selectedProductId])
+    if (invoiceDraft.selectedProductId) {
+      return invoiceLookupProducts.find(p => p.id === Number(invoiceDraft.selectedProductId)) ?? null
+    }
+    return invoiceLookupProducts[0] ?? null
+  }, [invoiceLookupProducts, invoiceDraft.selectedProductId])
 
   const invoiceTotal = useMemo(
-    () => invoiceDraft.lineItems.reduce((s, i) => s + i.unit_price * i.quantity, 0),
+    () => invoiceDraft.lineItems.reduce((sum, item) => sum + item.unit_price * item.quantity, 0),
     [invoiceDraft.lineItems]
   )
 
-  // const hasCustomer = invoiceDraft.customer.trim().length > 0
-  const hasItems    = invoiceDraft.lineItems.length > 0
-  const canSubmit   = hasItems && !submittingInvoice
+  const purchaseTotal = useMemo(
+    () => purchaseDraft.lineItems.reduce((sum, item) => sum + item.price * item.stock, 0),
+    [purchaseDraft.lineItems]
+  )
 
-  // ── API helpers ───────────────────────────────────────────────────────
+  const hasItems = invoiceDraft.lineItems.length > 0
+  const canSubmit = hasItems && !submittingInvoice
+
   async function api(path, options = {}) {
     const res = await fetch(`${API_BASE}${path}`, {
       headers: { 'Content-Type': 'application/json', ...options.headers },
@@ -82,7 +104,12 @@ export default function App() {
     })
     if (!res.ok) {
       let msg = 'Request failed.'
-      try { const d = await res.json(); msg = extractError(d) } catch { msg = res.statusText || msg }
+      try {
+        const d = await res.json()
+        msg = extractError(d)
+      } catch {
+        msg = res.statusText || msg
+      }
       throw new Error(msg)
     }
     return res.status === 204 ? null : res.json()
@@ -99,39 +126,89 @@ export default function App() {
     return 'Request failed.'
   }
 
-  function navigate(p) {
-    window.location.hash = p === 'create-invoice' ? '#/invoices/new' : '#/'
+  function navigate(nextPage) {
+    window.location.hash =
+      nextPage === 'create-invoice'
+        ? '#/invoices/new'
+        : nextPage === 'create-purchase'
+          ? '#/purchases/new'
+          : '#/'
   }
 
   function flash(type, msg) {
-    if (type === 'success') { setSuccess(msg); setError('') }
-    else { setError(msg); setSuccess('') }
+    if (type === 'success') {
+      setSuccess(msg)
+      setError('')
+    } else {
+      setError(msg)
+      setSuccess('')
+    }
   }
 
-  // ── Data loading ──────────────────────────────────────────────────────
   async function loadAppData() {
-    setLoading(true); setError('')
+    setLoading(true)
+    setError('')
     try {
-      const [s, p, inv] = await Promise.all([api('/summary/'), api('/products/'), api('/invoices/')])
-      setSummary(s); setProducts(p); setInvoices(inv)
+      const [s, p, pe, inv] = await Promise.all([
+        api('/summary/'),
+        api('/products/'),
+        api('/purchase-entries/'),
+        api('/invoices/'),
+      ])
+      setSummary(s)
+      setProducts(p)
+      setPurchaseEntries(pe)
+      setInvoices(inv)
       setSelectedInvoice(inv[0] ?? null)
       setInvoiceDraft(c => ({
         ...c,
         selectedProductId: c.selectedProductId || String(p[0]?.id ?? ''),
-        _allProducts: p,
       }))
-    } catch (e) { setError(e.message) }
-    finally { setLoading(false) }
+      setPurchaseDraft(c => ({
+        ...c,
+        selectedProductId: c.selectedProductId || String(p[0]?.id ?? ''),
+      }))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setLoading(false)
+    }
   }
 
   async function refreshProducts(q = productQuery) {
     const s = q ? `?search=${encodeURIComponent(q)}` : ''
     const data = await api(`/products/${s}`)
     setProducts(data)
-    setInvoiceDraft(c => {
-      const ok = data.some(p => p.id === Number(c.selectedProductId))
-      return { ...c, selectedProductId: ok ? c.selectedProductId : String(data[0]?.id ?? ''), _allProducts: data }
-    })
+    return data
+  }
+
+  async function searchInvoiceProducts(query = '') {
+    const s = query.trim() ? `?search=${encodeURIComponent(query.trim())}&limit=5` : '?limit=5'
+    const data = await api(`/products/${s}`)
+    setInvoiceLookupProducts(data)
+    setInvoiceDraft(c => ({
+      ...c,
+      productQuery: query,
+      selectedProductId: data.some(p => p.id === Number(c.selectedProductId)) ? c.selectedProductId : String(data[0]?.id ?? ''),
+    }))
+    return data
+  }
+
+  async function searchPurchaseProducts(query = '') {
+    const s = query.trim() ? `?search=${encodeURIComponent(query.trim())}&limit=5` : '?limit=5'
+    const data = await api(`/products/${s}`)
+    setPurchaseLookupProducts(data)
+    setPurchaseDraft(c => ({
+      ...c,
+      productQuery: query,
+      selectedProductId: data.some(p => p.id === Number(c.selectedProductId)) ? c.selectedProductId : String(data[0]?.id ?? ''),
+    }))
+    return data
+  }
+
+  async function refreshPurchaseEntries() {
+    const data = await api('/purchase-entries/')
+    setPurchaseEntries(data)
     return data
   }
 
@@ -148,70 +225,125 @@ export default function App() {
     setSummary(await api('/summary/'))
   }
 
-  // ── Event handlers ────────────────────────────────────────────────────
   async function handleProductSearch(e) {
-    const v = e.target.value; setProductQuery(v)
-    try { await refreshProducts(v) } catch (e) { setError(e.message) }
+    const v = e.target.value
+    setProductQuery(v)
+    try {
+      await refreshProducts(v)
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   async function handleInvoiceSearch(e) {
-    const v = e.target.value; setInvoiceQuery(v)
-    try { await refreshInvoices(v) } catch (e) { setError(e.message) }
+    const v = e.target.value
+    setInvoiceQuery(v)
+    try {
+      await refreshInvoices(v)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function handleInvoiceProductSearch(value) {
+    try {
+      await searchInvoiceProducts(value)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function handlePurchaseProductSearch(value) {
+    try {
+      await searchPurchaseProducts(value)
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   async function handleCreateProduct(e) {
-    e.preventDefault(); setSubmittingProduct(true); setError(''); setSuccess('')
+    e.preventDefault()
+    setSubmittingProduct(true)
+    setError('')
+    setSuccess('')
     try {
-      await api('/products/', { method: 'POST', body: JSON.stringify({ ...productForm, price: Number(productForm.price) }) })
+      await api('/products/', { method: 'POST', body: JSON.stringify(productForm) })
       setProductForm(initialProductForm)
       await Promise.all([refreshProducts(), refreshSummary()])
       flash('success', 'Product added successfully.')
-    } catch (e) { flash('error', e.message) }
-    finally { setSubmittingProduct(false) }
+    } catch (err) {
+      flash('error', err.message)
+    } finally {
+      setSubmittingProduct(false)
+    }
   }
 
   async function handleDeleteProduct(id) {
-    setError(''); setSuccess('')
+    setError('')
+    setSuccess('')
     try {
       await api(`/products/${id}/`, { method: 'DELETE' })
       setInvoiceDraft(c => ({ ...c, lineItems: c.lineItems.filter(i => i.product_id !== id) }))
+      setPurchaseDraft(c => ({ ...c, lineItems: c.lineItems.filter(i => i.product_id !== id) }))
       await Promise.all([refreshProducts(), refreshSummary()])
       flash('success', 'Product deleted.')
-    } catch (e) { flash('error', e.message) }
+    } catch (err) {
+      flash('error', err.message)
+    }
   }
 
   function addLineItem(e) {
     e?.preventDefault?.()
     const product = selectedLookupProduct
-    if (!product) { flash('error', 'Select a product first.'); return }
+    if (!product) {
+      flash('error', 'Select a product first.')
+      return
+    }
     const qty = Number(invoiceDraft.quantity || 0)
-    if (!qty || qty < 1) { flash('error', 'Quantity must be at least 1.'); return }
-    setError(''); setSuccess('')
+    if (!qty || qty < 1) {
+      flash('error', 'Quantity must be at least 1.')
+      return
+    }
+    const existingQty = invoiceDraft.lineItems.find(i => i.product_id === product.id)?.quantity ?? 0
+    if (existingQty + qty > product.stock) {
+      flash('error', `Only ${product.stock} in stock for ${product.name}.`)
+      return
+    }
+    setError('')
+    setSuccess('')
     setInvoiceDraft(c => {
       const existing = c.lineItems.find(i => i.product_id === product.id)
       const lineItems = existing
-        ? c.lineItems.map(i =>
-            i.product_id === product.id ? { ...i, quantity: i.quantity + qty } : i
-          )
+        ? c.lineItems.map(i => (i.product_id === product.id ? { ...i, quantity: i.quantity + qty, stock: product.stock } : i))
         : [
             ...c.lineItems,
             {
-              product_id:   product.id,
+              product_id: product.id,
               product_name: product.name,
-              description:  product.description,
-              unit_price:   product.price,
-              quantity:     qty,
+              description: product.description,
+              unit_price: product.price,
+              stock: product.stock,
+              quantity: qty,
             },
           ]
-      return { ...c, productQuery: '', quantity: '1', selectedProductId: String(products[0]?.id ?? product.id), lineItems }
+      return { ...c, productQuery: '', quantity: '1', selectedProductId: String(invoiceLookupProducts[0]?.id ?? product.id), lineItems }
     })
+    searchInvoiceProducts('')
   }
 
   function updateLineItemQty(productId, qty) {
     const n = Number(qty)
+    const product = invoiceLookupProducts.find(p => p.id === productId)
+      ?? invoiceDraft.lineItems.find(i => i.product_id === productId)
+    const nextQty = !n || n < 1 ? 1 : product ? Math.min(n, product.stock) : n
+    if (product && n > product.stock) {
+      flash('error', `Only ${product.stock} in stock for ${product.name ?? product.product_name}.`)
+    }
     setInvoiceDraft(c => ({
       ...c,
-      lineItems: c.lineItems.map(i => i.product_id === productId ? { ...i, quantity: n > 0 ? n : 1 } : i),
+      lineItems: c.lineItems.map(i =>
+        i.product_id === productId ? { ...i, quantity: nextQty, stock: product?.stock ?? i.stock, unit_price: product?.price ?? i.unit_price } : i
+      ),
     }))
   }
 
@@ -220,51 +352,150 @@ export default function App() {
   }
 
   function resetDraft() {
-    setInvoiceDraft({ ...initialInvoiceDraft, selectedProductId: String(products[0]?.id ?? ''), _allProducts: products })
+    setInvoiceDraft({ ...initialInvoiceDraft, selectedProductId: String(invoiceLookupProducts[0]?.id ?? '') })
+    searchInvoiceProducts('')
+  }
+
+  function addPurchaseLineItem(selectedProduct) {
+    if (!selectedProduct) {
+      flash('error', 'Select a product first.')
+      return
+    }
+    const price = Number(purchaseDraft.price || 0)
+    const stock = Number(purchaseDraft.stock || 0)
+    if (price < 0 || Number.isNaN(price)) {
+      flash('error', 'Price must be 0 or more.')
+      return
+    }
+    if (!stock || stock < 1) {
+      flash('error', 'Stock must be at least 1.')
+      return
+    }
+    setPurchaseDraft(c => ({
+      ...c,
+      productQuery: '',
+      expiry: '',
+      hns_code: '',
+      price: '',
+      stock: '1',
+      selectedProductId: String(purchaseLookupProducts[0]?.id ?? selectedProduct.id),
+      lineItems: [
+        ...c.lineItems,
+        {
+          product_id: selectedProduct.id,
+          product_name: selectedProduct.name,
+          description: selectedProduct.description,
+          expiry: c.expiry || null,
+          hns_code: c.hns_code.trim(),
+          price,
+          stock,
+        },
+      ],
+    }))
+    setError('')
+    setSuccess('')
+    searchPurchaseProducts('')
+  }
+
+  function removePurchaseLineItem(index) {
+    setPurchaseDraft(c => ({
+      ...c,
+      lineItems: c.lineItems.filter((_, idx) => idx !== index),
+    }))
+  }
+
+  function resetPurchaseDraft() {
+    setPurchaseDraft({
+      ...initialPurchaseDraft,
+      date: new Date().toISOString().slice(0, 10),
+      selectedProductId: String(purchaseLookupProducts[0]?.id ?? ''),
+    })
+    searchPurchaseProducts('')
+  }
+
+  async function handleCreatePurchaseEntry(e) {
+    e?.preventDefault?.()
+    if (!purchaseDraft.supplier.trim()) {
+      flash('error', 'Supplier is required.')
+      return
+    }
+    if (purchaseDraft.lineItems.length === 0) {
+      flash('error', 'Add at least one purchase item.')
+      return
+    }
+    setSubmittingPurchase(true)
+    setError('')
+    setSuccess('')
+    try {
+      await api('/purchase-entries/', {
+        method: 'POST',
+        body: JSON.stringify({
+          supplier: purchaseDraft.supplier,
+          date: purchaseDraft.date,
+          line_items: purchaseDraft.lineItems.map(item => ({
+            product_id: item.product_id,
+            expiry: item.expiry,
+            hns_code: item.hns_code,
+            price: item.price,
+            stock: item.stock,
+          })),
+        }),
+      })
+      resetPurchaseDraft()
+      await Promise.all([refreshProducts(), refreshPurchaseEntries(), refreshSummary()])
+      await searchPurchaseProducts('')
+      flash('success', 'Purchase entry created successfully.')
+      navigate('dashboard')
+    } catch (err) {
+      flash('error', err.message)
+    } finally {
+      setSubmittingPurchase(false)
+    }
   }
 
   async function handleCreateInvoice(e) {
     e?.preventDefault?.()
     if (!canSubmit) return
-    setSubmittingInvoice(true); setError(''); setSuccess('')
+    setSubmittingInvoice(true)
+    setError('')
+    setSuccess('')
     try {
       await api('/invoices/', {
         method: 'POST',
         body: JSON.stringify({
-          customer:   invoiceDraft.customer,
+          customer: invoiceDraft.customer,
           line_items: invoiceDraft.lineItems.map(i => ({ product_id: i.product_id, quantity: i.quantity })),
         }),
       })
       resetDraft()
       const refreshed = await refreshInvoices()
-      await refreshSummary()
+      await Promise.all([refreshSummary(), refreshProducts(), refreshPurchaseEntries()])
+      await searchInvoiceProducts('')
       setSelectedInvoice(refreshed[0] ?? null)
       flash('success', 'Invoice created successfully.')
       navigate('dashboard')
-    } catch (e) { flash('error', e.message) }
-    finally { setSubmittingInvoice(false) }
+    } catch (err) {
+      flash('error', err.message)
+    } finally {
+      setSubmittingInvoice(false)
+    }
   }
 
-  // ── Render ────────────────────────────────────────────────────────────
   return (
     <div className="shell">
-      {/* Header */}
       <header className="header">
         <div className="logo">
           <div className="logo-icon">P</div>
           PyInventory
         </div>
         <nav className="nav">
-          <button
-            className={`nav-btn ${page === 'dashboard' ? 'active' : ''}`}
-            onClick={() => navigate('dashboard')}
-          >
+          <button className={`nav-btn ${page === 'dashboard' ? 'active' : ''}`} onClick={() => navigate('dashboard')}>
             Dashboard
           </button>
-          <button
-            className={`nav-btn ${page === 'create-invoice' ? 'active' : ''}`}
-            onClick={() => navigate('create-invoice')}
-          >
+          <button className={`nav-btn ${page === 'create-purchase' ? 'active' : ''}`} onClick={() => navigate('create-purchase')}>
+            Create Purchase
+          </button>
+          <button className={`nav-btn ${page === 'create-invoice' ? 'active' : ''}`} onClick={() => navigate('create-invoice')}>
             Create Invoice
             {invoiceDraft.lineItems.length > 0 && (
               <span className="badge badge-count" style={{ marginLeft: 6 }}>
@@ -275,11 +506,15 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Summary strip */}
       <div className="summary-strip">
         <div className="metric">
           <span className="metric-label">Products</span>
           <span className="metric-value">{summary.product_count}</span>
+        </div>
+        <div className="metric-sep" />
+        <div className="metric">
+          <span className="metric-label">Purchase Entries</span>
+          <span className="metric-value">{summary.purchase_entry_count}</span>
         </div>
         <div className="metric-sep" />
         <div className="metric">
@@ -293,16 +528,14 @@ export default function App() {
         </div>
       </div>
 
-      {/* Banners */}
       {(error || success || loading) && (
         <div className="banners">
-          {loading   && <div className="banner banner-info">⟳ Loading workspace…</div>}
-          {error     && <div className="banner banner-error">⚠ {error}<button className="banner-dismiss" onClick={() => setError('')}>×</button></div>}
-          {success   && <div className="banner banner-success">✓ {success}<button className="banner-dismiss" onClick={() => setSuccess('')}>×</button></div>}
+          {loading && <div className="banner banner-info">⟳ Loading workspace…</div>}
+          {error && <div className="banner banner-error">⚠ {error}<button className="banner-dismiss" onClick={() => setError('')}>×</button></div>}
+          {success && <div className="banner banner-success">✓ {success}<button className="banner-dismiss" onClick={() => setSuccess('')}>×</button></div>}
         </div>
       )}
 
-      {/* ── Dashboard ── */}
       {!loading && page === 'dashboard' && (
         <main className="workspace">
           <div className="dashboard-grid">
@@ -317,6 +550,7 @@ export default function App() {
                 onSubmit={handleCreateProduct}
                 onDelete={handleDeleteProduct}
               />
+              <PurchaseEntryList purchaseEntries={purchaseEntries} onNew={() => navigate('create-purchase')} />
             </div>
 
             <div className="card">
@@ -350,17 +584,35 @@ export default function App() {
         </main>
       )}
 
-      {/* ── Create Invoice ── */}
+      {!loading && page === 'create-purchase' && (
+        <main className="workspace">
+          <CreatePurchaseEntry
+            purchaseDraft={purchaseDraft}
+            setPurchaseDraft={setPurchaseDraft}
+            lookupProducts={purchaseLookupProducts}
+            purchaseEntries={purchaseEntries}
+            purchaseTotal={purchaseTotal}
+            onSearchProducts={handlePurchaseProductSearch}
+            onAddItem={addPurchaseLineItem}
+            onRemoveItem={removePurchaseLineItem}
+            onSubmit={handleCreatePurchaseEntry}
+            onReset={resetPurchaseDraft}
+            submittingPurchase={submittingPurchase}
+          />
+        </main>
+      )}
+
       {!loading && page === 'create-invoice' && (
         <main className="workspace">
           <CreateInvoice
             invoiceDraft={invoiceDraft}
             setInvoiceDraft={setInvoiceDraft}
-            filteredLookupProducts={filteredLookupProducts}
+            lookupProducts={invoiceLookupProducts}
             selectedLookupProduct={selectedLookupProduct}
             invoiceTotal={invoiceTotal}
             submittingInvoice={submittingInvoice}
             canSubmit={canSubmit}
+            onSearchProducts={handleInvoiceProductSearch}
             onAddItem={addLineItem}
             onUpdateQty={updateLineItemQty}
             onRemoveItem={removeLineItem}

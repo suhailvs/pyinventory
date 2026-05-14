@@ -11,11 +11,12 @@ import { formatCurrency } from './utils'
 export default function CreateInvoice({
   invoiceDraft,
   setInvoiceDraft,
-  filteredLookupProducts,
+  lookupProducts,
   selectedLookupProduct,
   invoiceTotal,
   submittingInvoice,
   canSubmit,
+  onSearchProducts,
   onAddItem,
   onUpdateQty,
   onRemoveItem,
@@ -167,15 +168,7 @@ export default function CreateInvoice({
               type="search"
               placeholder="Search products…"
               value={invoiceDraft.productQuery}
-              onChange={e => {
-                const v = e.target.value
-                setInvoiceDraft(c => {
-                  const matches = (c._allProducts || []).filter(
-                    p => `${p.name} ${p.description}`.toLowerCase().includes(v.toLowerCase())
-                  )
-                  return { ...c, productQuery: v, selectedProductId: String(matches[0]?.id ?? '') }
-                })
-              }}
+              onChange={e => onSearchProducts(e.target.value)}
               onKeyDown={handleSearchKeyDown}
               autoFocus
             />
@@ -199,15 +192,16 @@ export default function CreateInvoice({
                   <th>Product</th>
                   <th>Description</th>
                   <th>Price</th>
+                  <th>Stock</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredLookupProducts.length === 0 && (
+                {lookupProducts.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="empty-state">No products match.</td>
+                    <td colSpan={5} className="empty-state">No products match.</td>
                   </tr>
                 )}
-                {filteredLookupProducts.map(p => (
+                {lookupProducts.map(p => (
                   <tr
                     key={p.id}
                     className={selectedLookupProduct?.id === p.id ? 'selected-row' : ''}
@@ -218,6 +212,7 @@ export default function CreateInvoice({
                     <td style={{ fontWeight: 500, color: 'var(--ink)' }}>{p.name}</td>
                     <td style={{ color: 'var(--ink-4)', fontSize: 12 }}>{p.description}</td>
                     <td className="mono" style={{ fontWeight: 600 }}>{formatCurrency(p.price)}</td>
+                    <td className="mono" style={{ color: p.stock > 0 ? 'var(--ink)' : '#b54708', fontWeight: 600 }}>{p.stock}</td>
                   </tr>
                 ))}
               </tbody>
@@ -256,6 +251,7 @@ export default function CreateInvoice({
                     <th>#</th>
                     <th>Product</th>
                     <th>Qty</th>
+                    <th>Stock</th>
                     <th>Unit Price</th>
                     <th>Total</th>
                     <th></th>
@@ -278,6 +274,7 @@ export default function CreateInvoice({
                           onChange={e => onUpdateQty(item.product_id, e.target.value)}
                         />
                       </td>
+                      <td className="mono" style={{ color: 'var(--ink-4)' }}>{item.stock}</td>
                       <td className="mono">{formatCurrency(item.unit_price)}</td>
                       <td className="mono" style={{ fontWeight: 600 }}>
                         {formatCurrency(item.unit_price * item.quantity)}

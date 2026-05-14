@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Invoice, InvoiceItem, Product, User
+from .models import Invoice, InvoiceItem, Product, PurchaseEntry, PurchaseEntryItem, User
 
 
 class InvoiceItemInline(admin.TabularInline):
@@ -10,7 +10,7 @@ class InvoiceItemInline(admin.TabularInline):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ("id", "name", "price")
+    list_display = ("id", "name", "description")
     search_fields = ("name", "description")
 
 
@@ -19,6 +19,18 @@ class InvoiceAdmin(admin.ModelAdmin):
     list_display = ("id", "customer", "date", "amount")
     search_fields = ("customer",)
     inlines = [InvoiceItemInline]
+
+
+class PurchaseEntryItemInline(admin.TabularInline):
+    model = PurchaseEntryItem
+    extra = 0
+
+
+@admin.register(PurchaseEntry)
+class PurchaseEntryAdmin(admin.ModelAdmin):
+    list_display = ("id", "supplier", "date", "amount")
+    search_fields = ("supplier",)
+    inlines = [PurchaseEntryItemInline]
 
 
 @admin.register(User)
