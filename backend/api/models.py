@@ -9,7 +9,7 @@ class User(AbstractUser):
         return self.username
 
 class Invoice(models.Model):
-    customer = models.CharField(max_length=50)
+    customer = models.CharField(max_length=50, blank=True)
     date = models.DateTimeField(auto_now_add=True)
     amount = models.IntegerField()
 
