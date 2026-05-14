@@ -26,6 +26,7 @@ SECRET_KEY = 'django-insecure-p^)2sp+1q*4f5can4)9p6&tm+o5)r)8xp=5)w#_#wr7bkblxak
 DEBUG = True
 
 ALLOWED_HOSTS = []
+CORS_ALLOW_ALL_ORIGINS = True
 
 
 # Application definition
