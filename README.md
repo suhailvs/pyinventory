@@ -53,3 +53,31 @@ Make Ubuntu Executable file
 	pyinstaller main.py --onefile
 	cp -r images dist/
 	./dist/main
+
+REACT + Dango app
+=================
+
+First time setup
+----------------
+Django app::
+
+	git clone git@github.com:suhailvs/pyinventory.git
+	cd pyinventory
+	python3 -m venv env
+	source env/bin/activate
+	git switch django_react
+	cd backend
+	pip install -r requirements.txt
+	./manage.py migrate
+
+Run React App::
+
+	cd ../frontend
+	deactivate
+	npm i
+	npm start
+
+After setup
+-----------
+
+`cd frontend && npm start`
